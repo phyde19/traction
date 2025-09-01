@@ -1,7 +1,18 @@
 [project]
 name = "rag"
 version = "0.1.0"
-description = "Add your description here"
+description = "Document organization system for RAG/search evaluation pipelines"
 readme = "README.md"
 requires-python = ">=3.11"
-dependencies = []
+dependencies = [
+    "click>=8.2.1",
+    "python-magic>=0.4.27",
+    "sqlalchemy>=2.0.43",
+]
+
+[dependency-groups]
+dev = [
+    "black>=25.1.0",
+    "pytest>=8.4.1",
+    "ruff>=0.12.11",
+]

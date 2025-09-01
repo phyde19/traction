@@ -91,27 +91,65 @@ from rich.table import Table
 
 ## Containerization Strategy
 
-### Recommendation: Native Python Installation (No Containers)
+### Recommendation: Hybrid Approach (Native + Container Support)
 
-**Why native approach:**
-- **SQLite is file-based**: No server to containerize
-- **Simpler deployment**: Just `pip install` or distribute as wheel
-- **Better file system integration**: Direct access to user's file system
-- **Development speed**: No container build/push cycles
-- **Resource efficiency**: No container overhead
+**Primary deployment: Native Python**
+- Development and compatible systems use standard `pip install`
+- Faster iteration, direct file system access
+- Simpler for local development
 
-**When containers might make sense later:**
-- If we add web interface
-- For CI/CD pipeline standardization  
-- For complex deployment environments
-- If we need to bundle system dependencies (libmagic)
+**Container deployment for enterprise/legacy systems**
+- **Old SQLite versions**: Enterprise RHEL systems often have SQLite 3.20-3.35 which cause compatibility issues
+- **System dependency conflicts**: Avoids libmagic installation issues
+- **Guaranteed environment**: Same Python + SQLite + libraries regardless of host system
+- **Deployment consistency**: Build once, run on any Docker-capable system
 
-### Alternative: System Package Distribution
-Consider packaging as:
+### Container Implementation Plan
+
+**Dockerfile**
+```dockerfile
+FROM python:3.11-slim
+
+# Install system dependencies
+RUN apt-get update && apt-get install -y \
+    libmagic1 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Install application
+COPY . /app
+WORKDIR /app
+RUN pip install .
+
+# Container should be stateless - all data in mounted volumes
+ENTRYPOINT ["docs"]
+```
+
+**Usage patterns:**
+```bash
+# Native installation
+pip install rag-docs
+docs add /path/to/file.pdf
+
+# Container installation (for problematic systems)
+docker run -v $(pwd)/documents:/app/test_documents -v $(pwd):/workspace rag-docs add file.pdf
+```
+
+**Why containers make sense here:**
+- **SQLite version isolation**: Container bundles recent SQLite, avoiding host system issues
+- **Enterprise deployment reality**: Many RHEL/CentOS systems have dependency conflicts
+- **File-based design is container-friendly**: No network services to manage
+- **Volume mounting preserves portability**: Database and documents stay on host filesystem
+
+### Distribution Options
+**Development/Compatible Systems:**
 - **Python wheel**: `pip install rag-docs`
-- **Homebrew formula** (macOS): `brew install rag-docs`
-- **APT/YUM package** (Linux): System package managers
+- **Homebrew formula** (macOS): `brew install rag-docs` 
 - **Standalone binary**: PyInstaller for zero-dependency distribution
+
+**Enterprise/Legacy Systems:**
+- **Container image**: `docker pull rag-docs`
+- **Container registry**: Push to internal registry for air-gapped systems
+- **Offline container**: `docker save/load` for systems without registry access
 
 ## Project Structure
 
@@ -208,7 +246,7 @@ pytest tests/ --cov=rag_docs
 
 ### Phase 1: Core Foundation
 - [ ] Database schema and connection
-- [ ] Basic file operations (copy, MIME detection)
+- [ ] Basic file operations (copy, MIME detection)  
 - [ ] Document model and CRUD operations
 
 ### Phase 2: CLI Framework
@@ -222,9 +260,30 @@ pytest tests/ --cov=rag_docs
 - [ ] `docs find` command
 - [ ] Export functionality (paths, json, csv)
 
-### Phase 4: Polish & Admin
+### Phase 4: Container & Deployment
+- [ ] Dockerfile for enterprise deployment
+- [ ] Container volume handling for database/documents
+- [ ] Environment variable configuration (DB_PATH, etc.)
+- [ ] Container-native CLI wrapper scripts
+
+### Phase 5: Polish & Admin
 - [ ] `docs validate`, `docs cleanup`, `docs stats`
 - [ ] Error handling and user feedback
-- [ ] Documentation and examples
+- [ ] Documentation and deployment guides
 
-This approach balances simplicity with functionality, avoiding premature complexity while setting up for future enhancements.
+## Container Configuration Strategy
+
+**Environment Variables:**
+- `DOCS_DB_PATH`: Database file location (default: `/app/test_documents/documents.db`)
+- `DOCS_FILES_DIR`: Document storage directory (default: `/app/test_documents`)
+
+**Volume Mounting:**
+```bash
+# Typical usage - mount workspace directory
+docker run -v $(pwd):/workspace -w /workspace rag-docs add file.pdf
+
+# Advanced usage - separate database and documents
+docker run -v /host/docs:/app/test_documents -v /host/db:/app/db rag-docs find "type:pdf"
+```
+
+This hybrid approach provides development speed for compatible systems while ensuring deployment success on problematic enterprise environments.
